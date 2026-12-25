@@ -1,69 +1,108 @@
-import Image from "next/image";
+import Link from "next/link";
+import { createDocument, deleteDocument, importDocument, logout } from "@/app/actions";
+import ConfirmButton from "@/components/ConfirmButton";
+import { getUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import Highlight from "@/components/Highlight";
+import SearchBox from "@/components/SearchBox";
 
-export default function Home() {
+const errors: Record<string, string> = {
+  nofile: "Choose a file first.",
+  toobig: "The file is larger than 900 KB.",
+  badfile: "Could not read that file. Use .txt, .md or .docx.",
+};
+
+function formatDate(date: Date) {
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; error?: string }>;
+}) {
+  const user = await getUser();
+  const { q = "", error } = await searchParams;
+
+  // search by title, ignoring upper/lower case
+  const title = { contains: q, mode: "insensitive" as const };
+
+  const myDocs = await db.document.findMany({
+    where: { ownerId: user.id, title },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  const shared = await db.share.findMany({
+    where: { userId: user.id, document: { title } },
+    include: { document: { include: { owner: true } } },
+    orderBy: { document: { updatedAt: "desc" } },
+  });
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+    <>
+      <header className="border-b border-gray-200 bg-white">
+        <form action={logout} className="mx-auto flex max-w-4xl items-center justify-between px-6 py-3">
+          <span className="text-lg font-bold">📝 Doc Editor</span>
+          <div className="flex items-center gap-3 text-sm">
+            <span className="text-gray-500">{user.name}</span>
+            <button className="btn">Log out</button>
+          </div>
+        </form>
+      </header>
+
+      <main className="mx-auto max-w-4xl space-y-8 p-6">
+        <section className="card flex flex-wrap items-center justify-between gap-4">
+          <form action={createDocument}>
+            <button className="btn-primary">+ New document</button>
+          </form>
+
+          <div>
+            <form action={importDocument} className="flex flex-wrap items-center gap-2">
+              <input type="file" name="file" accept=".txt,.md,.docx" required className="input max-w-64" />
+              <button className="btn">Import</button>
+            </form>
+            <p className="mt-1 text-xs text-gray-400">.txt, .md or .docx, up to 900 KB</p>
+          </div>
+          {error && <p className="w-full text-sm text-red-600">{errors[error]}</p>}
+        </section>
+
+        <SearchBox key={q} query={q} />
+
+        <section>
+          <h2 className="heading">My documents</h2>
+          {myDocs.length === 0 && <p className="card text-sm text-gray-500">No documents found.</p>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {myDocs.map((doc) => (
+              <div key={doc.id} className="card flex items-start justify-between gap-3 hover:border-indigo-300">
+                <Link href={`/docs/${doc.id}`} className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">📄 <Highlight text={doc.title} query={q} /></p>
+                  <p className="mt-1 text-xs text-gray-400">Edited {formatDate(doc.updatedAt)}</p>
+                </Link>
+                <form action={deleteDocument}>
+                  <input type="hidden" name="id" value={doc.id} />
+                  <ConfirmButton message={`Delete "${doc.title}"?`}>Delete</ConfirmButton>
+                </form>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <h2 className="heading">Shared with me</h2>
+          {shared.length === 0 && <p className="card text-sm text-gray-500">Nothing shared with you yet.</p>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {shared.map(({ document, role }) => (
+              <Link key={document.id} href={`/docs/${document.id}`} className="card block hover:border-indigo-300">
+                <p className="truncate font-semibold">👥 <Highlight text={document.title} query={q} /></p>
+                <p className="mt-1 text-xs text-gray-400">
+                  From {document.owner.name}
+                  <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">{role}</span>
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
       </main>
-    </div>
+    </>
   );
 }

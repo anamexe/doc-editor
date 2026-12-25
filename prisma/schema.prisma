@@ -1,0 +1,74 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String     @id @default(cuid())
+  name      String
+  email     String     @unique
+  documents Document[]
+  shares    Share[]
+  comments  Comment[]
+  presence  Presence[]
+}
+
+model Document {
+  id        String    @id @default(cuid())
+  title     String    @default("Untitled")
+  content   Json? // editor content
+  version   Int       @default(0) // goes up on every save
+  owner     User      @relation(fields: [ownerId], references: [id])
+  ownerId   String
+  shares    Share[]
+  versions  Version[]
+  comments  Comment[]
+  presence  Presence[]
+  updatedAt DateTime  @updatedAt
+}
+
+// one row = one user who has access to one document
+model Share {
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  role       String   @default("viewer") // "viewer" or "editor"
+
+  @@id([documentId, userId])
+}
+
+// a saved copy of a document, used by version history
+model Version {
+  id         String   @id @default(cuid())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String
+  content    Json
+  createdAt  DateTime @default(now())
+}
+
+model Comment {
+  id         String   @id @default(cuid())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  text       String
+  resolved   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+// when each user last had a document open
+model Presence {
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  seenAt     DateTime @default(now())
+
+  @@id([documentId, userId])
+}
